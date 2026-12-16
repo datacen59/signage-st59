@@ -827,6 +827,7 @@ window.__startApp = function () {
         var tr = el('tr');
         tr.appendChild(el('td', 'mono', i.article));
         var nameTd = el('td', 'pname', PNAMES[i.article] != null ? PNAMES[i.article] : '…');
+        nameTd.setAttribute('data-art', i.article);
         nameCells.push({ art: i.article, td: nameTd });
         tr.appendChild(nameTd);
         tr.appendChild(el('td', null, String(i.copies)));
@@ -849,7 +850,47 @@ window.__startApp = function () {
   }
 
   /* ชื่อสินค้าในตารางรายการ: ดึงจากฐานข้อมูลสินค้าตอนกด "ดูรายการ" (ครั้งละไม่เกิน 60 รหัส) แล้วจำไว้ */
-  var PNAMES = {};
+  var PNAMES = {}, PN_KEY = 'sg_admin_pn1', PN_TTL = 12 * 3600000, pnInflight = {};
+  try {   // จำชื่อไว้ในเครื่อง 12 ชม. → เปิดครั้งต่อไปขึ้นทันที
+    var pnSaved = JSON.parse(localStorage.getItem(PN_KEY) || 'null');
+    if (pnSaved && Date.now() - pnSaved.t < PN_TTL) PNAMES = pnSaved.d || {};
+  } catch (e) {}
+  var pnSaveTimer = null;
+  function savePN() {
+    clearTimeout(pnSaveTimer);
+    pnSaveTimer = setTimeout(function () {
+      try {
+        var keep = PNAMES, ks = Object.keys(keep);
+        if (ks.length > 4000) { keep = {}; ks.slice(-3000).forEach(function (k) { keep[k] = PNAMES[k]; }); }
+        localStorage.setItem(PN_KEY, JSON.stringify({ t: Date.now(), d: keep }));
+      } catch (e) {}
+    }, 800);
+  }
+  /** โหลดชื่อล่วงหน้าเบื้องหลังทันทีที่กระดานโหลด (ไม่รอกด "ดูรายการ") · เฉพาะคำขอที่ยังไม่ปิด */
+  function prefetchNames(reqs) {
+    var need = [];
+    reqs.forEach(function (g) {
+      if (g.closed || g.status === 'Received') return;
+      g.items.forEach(function (i) {
+        if (PNAMES[i.article] == null && !pnInflight[i.article] && need.indexOf(i.article) < 0) need.push(i.article);
+      });
+    });
+    var chunks = []; for (var k = 0; k < need.length; k += 60) chunks.push(need.slice(k, k + 60));
+    chunks.forEach(function (codes) {
+      codes.forEach(function (a) { pnInflight[a] = 1; });
+      google.script.run.withSuccessHandler(function (r) {
+        codes.forEach(function (a) {
+          delete pnInflight[a];
+          var f = r && r.ok && r.found && r.found[a];
+          if (f) PNAMES[a] = f.name || '(ไม่มีชื่อ)'; else if (r && r.ok) PNAMES[a] = 'ไม่มีในฐานข้อมูลสินค้า';
+        });
+        savePN();
+        document.querySelectorAll('td.pname[data-art]').forEach(function (td) {
+          var v = PNAMES[td.getAttribute('data-art')]; if (v != null) td.textContent = v;
+        });
+      }).withFailureHandler(function () { codes.forEach(function (a) { delete pnInflight[a]; }); }).lookupProducts(codes);
+    });
+  }
   function fillNames(cells) {
     var need = [];
     cells.forEach(function (c) { if (PNAMES[c.art] == null && need.indexOf(c.art) < 0) need.push(c.art); });
@@ -862,7 +903,7 @@ window.__startApp = function () {
           var f = r && r.ok && r.found && r.found[a];
           PNAMES[a] = f ? (f.name || '(ไม่มีชื่อ)') : (r && r.ok ? 'ไม่มีในฐานข้อมูลสินค้า' : null);
         });
-        paint();
+        savePN(); paint();
       }).withFailureHandler(function () {
         cells.forEach(function (c) { if (codes.indexOf(c.art) >= 0 && PNAMES[c.art] == null) c.td.textContent = 'โหลดชื่อไม่สำเร็จ'; });
       }).lookupProducts(codes);
@@ -916,6 +957,7 @@ window.__startApp = function () {
     Object.keys(state.selected).forEach(function (k) { if (!valid[k]) delete state.selected[k]; });
     NOTI.stash = null;
     render();
+    prefetchNames(state.reqs);
   }
 
   /**
