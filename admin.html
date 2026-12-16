@@ -295,6 +295,7 @@
   .req-body{border-top:1px dashed var(--line);padding:4px 12px 10px;background:#fbfcfe}
   .tablewrap{overflow-x:auto}
   table{width:100%;border-collapse:collapse;font-size:14px}
+  td.pname{font-size:13px;line-height:1.35;min-width:140px}
   th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
   th{color:var(--mute);font-weight:600;font-size:12px;letter-spacing:.3px}
   .pill{display:inline-block;padding:2px 10px;border-radius:99px;background:var(--tag-soft);color:#8a5a00;font-size:12px;font-weight:700}
@@ -820,10 +821,14 @@ window.__startApp = function () {
 
       var body = el('div', 'req-body hide');
       var wrap = el('div', 'tablewrap'); var t = el('table');
-      var hr = el('tr'); ['Article No.', 'จำนวน', 'รูปแบบป้าย', 'ขนาด'].forEach(function (h) { hr.appendChild(el('th', null, h)); }); t.appendChild(hr);
+      var hr = el('tr'); ['Article No.', 'ชื่อสินค้า', 'จำนวน', 'รูปแบบป้าย', 'ขนาด'].forEach(function (h) { hr.appendChild(el('th', null, h)); }); t.appendChild(hr);
+      var nameCells = [];
       g.items.forEach(function (i) {
         var tr = el('tr');
         tr.appendChild(el('td', 'mono', i.article));
+        var nameTd = el('td', 'pname', PNAMES[i.article] != null ? PNAMES[i.article] : '…');
+        nameCells.push({ art: i.article, td: nameTd });
+        tr.appendChild(nameTd);
         tr.appendChild(el('td', null, String(i.copies)));
         tr.appendChild(el('td', null, i.template || '-'));
         tr.appendChild(el('td', null, i.size || '-'));
@@ -835,11 +840,33 @@ window.__startApp = function () {
       viewBtn.addEventListener('click', function () {
         var hidden = body.classList.toggle('hide');
         viewBtn.textContent = hidden ? 'ดูรายการ' : 'ซ่อน';
+        if (!hidden) fillNames(nameCells);
       });
       box.appendChild(card);
     });
     updateStats();
     syncTop();
+  }
+
+  /* ชื่อสินค้าในตารางรายการ: ดึงจากฐานข้อมูลสินค้าตอนกด "ดูรายการ" (ครั้งละไม่เกิน 60 รหัส) แล้วจำไว้ */
+  var PNAMES = {};
+  function fillNames(cells) {
+    var need = [];
+    cells.forEach(function (c) { if (PNAMES[c.art] == null && need.indexOf(c.art) < 0) need.push(c.art); });
+    function paint() { cells.forEach(function (c) { if (PNAMES[c.art] != null) c.td.textContent = PNAMES[c.art]; }); }
+    if (!need.length) { paint(); return; }
+    var chunks = []; for (var k = 0; k < need.length; k += 50) chunks.push(need.slice(k, k + 50));
+    chunks.forEach(function (codes) {
+      google.script.run.withSuccessHandler(function (r) {
+        codes.forEach(function (a) {
+          var f = r && r.ok && r.found && r.found[a];
+          PNAMES[a] = f ? (f.name || '(ไม่มีชื่อ)') : (r && r.ok ? 'ไม่มีในฐานข้อมูลสินค้า' : null);
+        });
+        paint();
+      }).withFailureHandler(function () {
+        cells.forEach(function (c) { if (codes.indexOf(c.art) >= 0 && PNAMES[c.art] == null) c.td.textContent = 'โหลดชื่อไม่สำเร็จ'; });
+      }).lookupProducts(codes);
+    });
   }
 
   var HISTORY_DAYS = 3;
