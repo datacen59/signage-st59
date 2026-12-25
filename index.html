@@ -234,6 +234,7 @@
   #lookupHint.ok{color:var(--ok)} #lookupHint.err{color:var(--bad)}
   .item .name{font-size:13px;color:var(--mute);line-height:1.35;overflow-wrap:anywhere}
   .item .name.warn{color:var(--bad)}
+  .item .name.nf{color:var(--ok)}
 
   /* ---------- รายการสินค้า (แบบใบเสร็จ) ---------- */
   .items{list-style:none;margin:0;padding:0}
@@ -1219,7 +1220,7 @@ window.__startApp = function () {
       mid.appendChild(el('div', 'art', it.article));
       var info = NAMES[it.article];
       if (info && info.name) mid.appendChild(el('div', 'name', info.name));
-      else if (info && info.nf) mid.appendChild(el('div', 'name warn', '⚠ ไม่พบในฐานข้อมูลสินค้า ตรวจสอบเลขอีกครั้ง'));
+      else if (info && info.nf) mid.appendChild(el('div', 'name nf', '✓ ไม่มีชื่อในระบบ แต่ขอป้ายได้ตามปกติ'));
       var meta = el('div', 'meta');
       if (it.template) meta.appendChild(tplChip(it.template));
       if (it.size) meta.appendChild(el('span', 'chip blue', it.size));
